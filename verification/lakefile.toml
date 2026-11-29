@@ -1,0 +1,11 @@
+name = "base58Verification"
+version = "0.1.0"
+defaultTargets = ["Base58"]
+
+[[require]]
+name = "leancil"
+git = "https://github.com/NethermindEth/LeanCIL.git"
+rev = "7d69cbb7c697affc5be34953d0bd55d7e3e36830"
+
+[[lean_lib]]
+name = "Base58"

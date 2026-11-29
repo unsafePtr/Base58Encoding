@@ -37,6 +37,11 @@ dotnet run --project src/Base58Encoding.Tests -c Release -f net11.0 --no-build
 
 Specify `-f net10.0` or `-f net11.0` when running benchmarks or publishing a Native AOT application.
 
+## Formal verification
+
+The [LeanCIL proof](verification/README.md) verifies the released .NET 11 scalar digit kernel for `BitcoinAlphabet` against an independent mathematical specification.
+It covers termination, numeric correctness, digit and buffer bounds, and memory confinement under the documented span preconditions.
+
 ## Usage
 
 ### Allocating API
