@@ -1,0 +1,88 @@
+name: Scalar formal verification
+
+on:
+  pull_request:
+    paths:
+      - verification/**
+      - .github/workflows/formal-verification.yml
+  push:
+    branches: [master, main]
+    paths:
+      - verification/**
+      - .github/workflows/formal-verification.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scalar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOTNET_PROCESSOR_COUNT: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: unsafePtr/LeanCIL
+          ref: e2f5f956d52558bd05bdda6bda631d7618d51c2d
+          path: tools/LeanCIL
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.100
+      - name: Install Lean
+        working-directory: verification
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz \
+            --output "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/elan-installer"
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP/elan-installer"
+          "$RUNNER_TEMP/elan-installer/elan-init" -y --default-toolchain none --no-modify-path
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Build extractor
+        shell: bash
+        run: |
+          dotnet restore tools/LeanCIL/Extractor
+          dotnet build tools/LeanCIL/Extractor -p:WarningLevel=0 -v:q --no-restore -clp:ErrorsOnly
+      - name: Check mathematical specification
+        working-directory: verification
+        run: |
+          lake update
+          lake build Base58
+      - name: Extract released scalar kernel
+        shell: bash
+        run: |
+          mkdir -p artifacts/release
+          curl --fail --location --retry 3 \
+            https://api.nuget.org/v3-flatcontainer/base58encoding/1.2.0/base58encoding.1.2.0.nupkg \
+            --output artifacts/release/Base58Encoding.1.2.0.nupkg
+          unzip -q artifacts/release/Base58Encoding.1.2.0.nupkg -d artifacts/release/package
+          assembly=artifacts/release/package/lib/net11.0/Base58Encoding.dll
+          echo "0b702000056244c350e76ae0d7d07aeb15d0b717c693836a5b1082407b174008  $assembly" | sha256sum --check
+          dotnet tools/LeanCIL/Extractor/bin/Nethermind.LeanCIL.dll extract "$assembly" \
+            'Base58Encoding.Base58`1::ComputeGenericDigits(System.ReadOnlySpan`1<byte>,System.Span`1<byte>)' \
+            artifacts/ScalarKernel scalar --type-argument Base58Encoding.BitcoinAlphabet
+          mkdir -p artifacts/framework
+          cp "$DOTNET_ROOT/packs/Microsoft.NETCore.App.Ref/11.0.0/ref/net11.0/System.Runtime.dll" artifacts/framework/
+          cd artifacts/ScalarKernel
+          sha256sum ../release/package/lib/net11.0/Base58Encoding.dll ../framework/System.Runtime.dll > deep.sha256
+      - name: Verify compiled correctness
+        shell: bash
+        run: |
+          dotnet tools/LeanCIL/Extractor/bin/Nethermind.LeanCIL.dll verify artifacts/ScalarKernel \
+            --proof verification/ScalarKernel.lean --proof-root verification \
+            --theorem Base58Kernel.correctness --deep-checks artifacts/ScalarKernel/deep.sha256 \
+            2>&1 | tee artifacts/ScalarKernel/verification.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scalar-verification
+          path: |
+            artifacts/ScalarKernel/*.json
+            artifacts/ScalarKernel/deep.sha256
+            artifacts/ScalarKernel/verification.log
